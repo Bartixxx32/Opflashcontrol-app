@@ -309,7 +309,11 @@ class LedController(
      */
     fun cleanup() {
         if (!isRootAvailable) {
-            fallbackController?.turnOffTorch()
+            // The fallback controller only exists on Android 13+, but lint
+            // needs the explicit SDK check to allow the call.
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                fallbackController?.turnOffTorch()
+            }
             return
         }
         executeRootCommands(buildCleanupCommands(), showToast = false)
