@@ -1,5 +1,6 @@
 package com.bartixxx.opflashcontrol
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -307,13 +308,12 @@ class LedController(
      * flash brightness nodes. On non-rooted devices it turns off the torch held
      * through the CameraManager API.
      */
+    // The fallback controller is only created on Android 13+ (see constructor),
+    // so calling its API here is safe even though minSdk is lower.
+    @SuppressLint("NewApi")
     fun cleanup() {
         if (!isRootAvailable) {
-            // The fallback controller only exists on Android 13+, but lint
-            // needs the explicit SDK check to allow the call.
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                fallbackController?.turnOffTorch()
-            }
+            fallbackController?.turnOffTorch()
             return
         }
         executeRootCommands(buildCleanupCommands(), showToast = false)
