@@ -1,12 +1,14 @@
 package com.bartixxx.opflashcontrol
 
 import android.content.Context
+import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doNothing
-import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.spy
 import org.mockito.kotlin.verify
 
@@ -19,18 +21,32 @@ class LedControllerTest {
     @Before
     fun setUp() {
         mockedLog = org.mockito.Mockito.mockStatic(android.util.Log::class.java)
-        
-        // Prevent RootDetector from behaving unexpectedly if needed, 
-        // but primarily we need to stop Log.d from crashing
-        
+
+        // The paths live in a global object, so make them deterministic for
+        // every test (LedPathUtilTest mutates them as well).
+        resetLedPaths()
+
         ledController = spy(LedController(mockContext))
         // Stub the executeRootCommands method to do nothing
         doNothing().`when`(ledController).executeRootCommands(any(), any())
     }
 
-    @org.junit.After
+    @After
     fun tearDown() {
+        resetLedPaths()
         mockedLog.close()
+    }
+
+    private fun resetLedPaths() {
+        LedPaths.WHITE_LED_PATH = "/sys/class/leds/led:torch_0/brightness"
+        LedPaths.YELLOW_LED_PATH = "/sys/class/leds/led:torch_1/brightness"
+        LedPaths.WHITE2_LED_PATH = "/sys/class/leds/led:torch_2/brightness"
+        LedPaths.YELLOW2_LED_PATH = "/sys/class/leds/led:torch_3/brightness"
+        LedPaths.FLASH_WHITE_LED_PATH = "/sys/class/leds/led:flash_0/brightness"
+        LedPaths.FLASH_YELLOW_LED_PATH = "/sys/class/leds/led:flash_1/brightness"
+        LedPaths.FLASH_WHITE2_LED_PATH = "/sys/class/leds/led:flash_2/brightness"
+        LedPaths.FLASH_YELLOW2_LED_PATH = "/sys/class/leds/led:flash_3/brightness"
+        LedPaths.TOGGLE_PATHS = listOf("/sys/class/leds/led:switch_2/brightness")
     }
 
     @Test
@@ -106,5 +122,84 @@ class LedControllerTest {
         )
 
         verify(ledController).executeRootCommands(expectedCommands, false)
+    }
+
+    @Test
+    fun `cleanup on rooted device resets torch, flash and switch paths`() {
+        val rootedController = spy(LedController(mockContext, isRootAvailable = true))
+        doNothing().`when`(rootedController).executeRootCommands(any(), any())
+
+        rootedController.cleanup()
+
+        val expectedCommands = listOf(
+            "echo 0 > /sys/class/leds/led:torch_0/brightness",
+            "echo 0 > /sys/class/leds/led:torch_1/brightness",
+            "echo 0 > /sys/class/leds/led:torch_2/brightness",
+            "echo 0 > /sys/class/leds/led:torch_3/brightness",
+            "echo 0 > /sys/class/leds/led:flash_0/brightness",
+            "echo 0 > /sys/class/leds/led:flash_1/brightness",
+            "echo 0 > /sys/class/leds/led:flash_2/brightness",
+            "echo 0 > /sys/class/leds/led:flash_3/brightness",
+            "echo 0 > /sys/class/leds/led:switch_2/brightness"
+        )
+
+        verify(rootedController).executeRootCommands(expectedCommands, false)
+    }
+
+    @Test
+    fun `buildCleanupCommands does not duplicate shared LED paths`() {
+        // Single-LED devices map several logical LEDs to the same sysfs node.
+        LedPaths.WHITE_LED_PATH = "/sys/class/leds/torch0/brightness"
+        LedPaths.YELLOW_LED_PATH = "/sys/class/leds/torch0/brightness"
+        LedPaths.WHITE2_LED_PATH = "/sys/class/leds/torch0/brightness"
+        LedPaths.YELLOW2_LED_PATH = "/sys/class/leds/torch0/brightness"
+        LedPaths.FLASH_WHITE_LED_PATH = "/sys/class/leds/flash0/brightness"
+        LedPaths.FLASH_YELLOW_LED_PATH = "/sys/class/leds/flash0/brightness"
+        LedPaths.FLASH_WHITE2_LED_PATH = "/sys/class/leds/flash0/brightness"
+        LedPaths.FLASH_YELLOW2_LED_PATH = "/sys/class/leds/flash0/brightness"
+        LedPaths.TOGGLE_PATHS = listOf("/sys/class/leds/switch0/brightness")
+
+        val commands = LedController(mockContext, isRootAvailable = true).buildCleanupCommands()
+
+        assertEquals(
+            listOf(
+                "echo 0 > /sys/class/leds/torch0/brightness",
+                "echo 0 > /sys/class/leds/flash0/brightness",
+                "echo 0 > /sys/class/leds/switch0/brightness"
+            ),
+            commands
+        )
+    }
+
+    @Test
+    fun `cleanup on non-rooted device turns off the CameraManager torch`() {
+        val fallbackController = mock<FlashlightFallbackController>()
+        val nonRootedController = spy(
+            LedController(
+                mockContext,
+                isRootAvailable = false,
+                fallbackController = fallbackController
+            )
+        )
+
+        nonRootedController.cleanup()
+
+        verify(fallbackController).turnOffTorch()
+        verify(nonRootedController, never()).executeRootCommands(any(), any())
+    }
+
+    @Test
+    fun `cleanup on non-rooted device without fallback does not touch root paths`() {
+        val nonRootedController = spy(
+            LedController(
+                mockContext,
+                isRootAvailable = false,
+                fallbackController = null
+            )
+        )
+
+        nonRootedController.cleanup()
+
+        verify(nonRootedController, never()).executeRootCommands(any(), any())
     }
 }

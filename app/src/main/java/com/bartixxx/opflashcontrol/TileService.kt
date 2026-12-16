@@ -59,7 +59,17 @@ class LEDControlTileService : TileService() {
     override fun onStopListening() {
         super.onStopListening()
         stopSafetyCheck()
-        ledController.cleanup()
+        // Do not release the hardware here: the flashlight is supposed to stay
+        // on after the Quick Settings panel is closed. Cleanup happens when the
+        // user explicitly turns the light off.
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // Release only service resources here. The tile service can be
+        // destroyed when the Quick Settings panel closes while the flashlight
+        // is still supposed to stay on, so the LED state must not be touched.
+        stopSafetyCheck()
         serviceJob.cancel()
     }
 
@@ -110,8 +120,9 @@ class LEDControlTileService : TileService() {
     private fun turnOffLeds() {
         try {
             currentBrightnessState = 0
-            controlAllLeds(0) // Turn off LEDs.
-            ledController.cleanup()
+            // controlAllLeds(0) turns the LEDs off and releases the hardware
+            // back to the system afterwards.
+            controlAllLeds(0)
             updateTileDescription()
             VibrationUtil.vibrate(this, 100L) // Provide haptic feedback.
         } catch (e: Exception) {
@@ -207,6 +218,10 @@ class LEDControlTileService : TileService() {
                         yellowBrightness = 1,
                         showToast = false
                     )
+                    // Release the LEDs only after the "off" command has been
+                    // executed, otherwise the system flashlight cannot pick
+                    // the hardware back up.
+                    ledController.cleanup()
                 } else {
                     ledController.controlLeds(
                         "on",

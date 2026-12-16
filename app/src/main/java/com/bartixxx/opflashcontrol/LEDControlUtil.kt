@@ -14,14 +14,17 @@ import java.io.IOException
  * This class provides methods for controlling the flashlight LEDs.
  *
  * @param context The context.
+ * @param isRootAvailable Whether root access is available.
+ * @param fallbackController The CameraManager-based controller used on non-rooted devices.
  */
-class LedController(private val context: Context) {
-    
-    val isRootAvailable: Boolean = RootDetector.isRootAvailable()
-    private val fallbackController: FlashlightFallbackController? = 
+class LedController(
+    private val context: Context,
+    val isRootAvailable: Boolean = RootDetector.isRootAvailable(),
+    private val fallbackController: FlashlightFallbackController? =
         if (!isRootAvailable && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
             FlashlightFallbackController(context)
         } else null
+) {
 
     init {
         Log.d("LedController", "Root available: $isRootAvailable")
@@ -297,21 +300,51 @@ class LedController(private val context: Context) {
     }
 
     /**
-     * Resets flash paths to 0 to allow the system (Camera HAL, QS flashlight)
-     * to regain control of the flash hardware.
+     * Releases the flashlight hardware so the system (Camera HAL, QS flashlight)
+     * can regain control.
+     *
+     * On rooted devices this disables the LED switches and zeroes all torch and
+     * flash brightness nodes. On non-rooted devices it turns off the torch held
+     * through the CameraManager API.
      */
     fun cleanup() {
-        if (!isRootAvailable) return
+        if (!isRootAvailable) {
+            fallbackController?.turnOffTorch()
+            return
+        }
+        executeRootCommands(buildCleanupCommands(), showToast = false)
+    }
+
+    /**
+     * Builds the root commands used by [cleanup] to hand the flash hardware
+     * back to the system.
+     *
+     * Visible for testing.
+     */
+    internal fun buildCleanupCommands(): List<String> {
         val commands = mutableListOf<String>()
-        commands.add("echo 0 > ${LedPaths.FLASH_WHITE_LED_PATH}")
-        commands.add("echo 0 > ${LedPaths.FLASH_YELLOW_LED_PATH}")
-        if (LedPaths.FLASH_WHITE2_LED_PATH != LedPaths.FLASH_WHITE_LED_PATH) {
-            commands.add("echo 0 > ${LedPaths.FLASH_WHITE2_LED_PATH}")
-        }
-        if (LedPaths.FLASH_YELLOW2_LED_PATH != LedPaths.FLASH_YELLOW_LED_PATH) {
-            commands.add("echo 0 > ${LedPaths.FLASH_YELLOW2_LED_PATH}")
-        }
-        executeRootCommands(commands, showToast = false)
+
+        // Zero every brightness node: torch nodes are used by the normal UI,
+        // flash nodes by the "Eye Destroyer" mode. A linked set keeps the
+        // order deterministic and avoids duplicate writes on devices where
+        // several paths point to the same LED.
+        val brightnessPaths = linkedSetOf(
+            LedPaths.WHITE_LED_PATH,
+            LedPaths.YELLOW_LED_PATH,
+            LedPaths.WHITE2_LED_PATH,
+            LedPaths.YELLOW2_LED_PATH,
+            LedPaths.FLASH_WHITE_LED_PATH,
+            LedPaths.FLASH_YELLOW_LED_PATH,
+            LedPaths.FLASH_WHITE2_LED_PATH,
+            LedPaths.FLASH_YELLOW2_LED_PATH
+        )
+        brightnessPaths.forEach { commands.add("echo 0 > $it") }
+
+        // Disable the LED switches last so the system torch service is not
+        // blocked by a switch left enabled by the app.
+        LedPaths.TOGGLE_PATHS.toSet().forEach { commands.add("echo 0 > $it") }
+
+        return commands
     }
 
 

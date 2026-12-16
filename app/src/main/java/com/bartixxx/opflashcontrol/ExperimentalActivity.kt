@@ -269,6 +269,16 @@ class ExperimentalActivity : BaseActivity() {
     }
 
     /**
+     * Stops any running cycles and releases the LEDs when the activity goes
+     * to the background, so the system can regain control of the flashlight.
+     */
+    override fun cleanupLedState() {
+        lightJob?.cancel()
+        brightnessJob?.cancel()
+        ledController.cleanup()
+    }
+
+    /**
      * Called when the activity is destroyed.
      */
     override fun onDestroy() {
