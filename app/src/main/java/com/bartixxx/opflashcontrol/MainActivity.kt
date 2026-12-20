@@ -91,6 +91,9 @@ class MainActivity : BaseActivity() {
                 // Start with middle level for non-root (don't use defaultBrightness as it could be 80+)
                 val initialLevel = (maxTorchLevel / 2).coerceAtLeast(1)
                 masterSeekBar.value = initialLevel.toFloat()
+                // Keep the internal 0-500 value in sync with what the slider shows,
+                // otherwise "On" would use a different level than the slider.
+                masterBrightness = levelToBrightness(initialLevel, maxTorchLevel)
                 masterTextView.text = getString(R.string.brightness) + ": $initialLevel"
             } else if (isRootAvailable) {
                 // Root mode: standard configuration
@@ -120,7 +123,8 @@ class MainActivity : BaseActivity() {
                 defaultBrightness = if (isRootAvailable) {
                     if (masterBrightness <= 1) 80 else masterBrightness
                 } else {
-                    masterSeekBar.value.toInt()
+                    // Stored on the same 0-500 scale the rest of the app (and the tile) uses.
+                    levelToBrightness(masterSeekBar.value.toInt(), maxTorchLevel)
                 }
                 prefs.edit().putInt("default_brightness", defaultBrightness).apply()
                 Toast.makeText(this@MainActivity, getString(R.string.default_brightness_set, defaultBrightness), Toast.LENGTH_SHORT).show()
@@ -128,7 +132,7 @@ class MainActivity : BaseActivity() {
 
             setupSlider(masterSeekBar, masterTextView, if (isRootAvailable) getString(R.string.master) else getString(R.string.brightness)) { progress ->
                 if (!safetyTriggered || isBurnAware) {
-                    masterBrightness = if (isRootAvailable) progress else (progress * 500 / maxTorchLevel)
+                    masterBrightness = if (isRootAvailable) progress else levelToBrightness(progress, maxTorchLevel)
                     if (isLedOn && (!isRootAvailable || (whiteBrightness <= 1 && yellowBrightness <= 1))) {
                         ledController.controlLeds(
                             "on",
@@ -229,6 +233,20 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    /**
+     * Converts a torch level (1..max) to the app's 0-500 scale, rounding up so
+     * that mapBrightnessToTorchLevel() returns exactly the same level again.
+     */
+    private fun levelToBrightness(level: Int, maxLevel: Int): Int =
+        (level * 500 + maxLevel - 1) / maxLevel
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // Stop the safety loop, otherwise it keeps running (and holding this
+        // activity) after it has been destroyed.
+        brightnessCheckRunnable?.let { brightnessCheckHandler?.removeCallbacks(it) }
+    }
+
     private fun loadPreferences() {
         isBurnAware = prefs.getBoolean("burn_aware", false)
         defaultBrightness = prefs.getInt("default_brightness", 80)
@@ -324,8 +342,10 @@ class MainActivity : BaseActivity() {
                 LedPaths.WHITE_LED_PATH,
                 LedPaths.YELLOW_LED_PATH,
                 LedPaths.TOGGLE_PATHS,
-                whiteBrightness = if (whiteBrightness > MAX_BRIGHTNESS) SAFE_BRIGHTNESS else whiteBrightness,
-                yellowBrightness = if (yellowBrightness > MAX_BRIGHTNESS) SAFE_BRIGHTNESS else yellowBrightness
+                // Same fallback to "master" as toggleLEDs(), otherwise a LED that
+                // was running on master would drop to brightness 1.
+                whiteBrightness = if (whiteBrightness == 0) masterBrightness else whiteBrightness,
+                yellowBrightness = if (yellowBrightness == 0) masterBrightness else yellowBrightness
             )
         }
         safetyTriggered = true

@@ -34,7 +34,8 @@ object LedPathUtil {
         val otherPaths = mutableListOf<String>()
 
         try {
-            val ledDirs = baseDir.listFiles()
+            // listFiles() has no guaranteed order; sort so torch_0 is always "white".
+            val ledDirs = baseDir.listFiles()?.sortedBy { it.name }
             ledDirs?.forEach { dir ->
                 val dirName = dir.name
                 val path = dir.absolutePath + "/brightness"

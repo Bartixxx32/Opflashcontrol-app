@@ -262,6 +262,13 @@ class MainActivity2 : BaseActivity() {
         }
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        // Stop the safety loop, otherwise it keeps running (and holding this
+        // activity) after it has been destroyed.
+        brightnessCheckRunnable?.let { brightnessCheckHandler?.removeCallbacks(it) }
+    }
+
     private fun loadPreferences() {
         isBurnAware = prefs.getBoolean("burn_aware", false)
         defaultBrightness = prefs.getInt("default_brightness", 80)
@@ -441,10 +448,10 @@ class MainActivity2 : BaseActivity() {
                 TOGGLE_PATHS,
                 WHITE2_LED_PATH,
                 YELLOW2_LED_PATH,
-                whiteBrightness,
-                yellowBrightness,
-                white2Brightness,
-                yellow2Brightness
+                if (whiteBrightness == 0) masterBrightness else whiteBrightness,
+                if (yellowBrightness == 0) masterBrightness else yellowBrightness,
+                if (white2Brightness == 0) masterBrightness else white2Brightness,
+                if (yellow2Brightness == 0) masterBrightness else yellow2Brightness
             )
             Toast.makeText(
                 this,
