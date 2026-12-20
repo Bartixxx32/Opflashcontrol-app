@@ -47,6 +47,7 @@ class LEDControlTileService : TileService() {
             isBurnAware = prefs.getBoolean("burn_aware", false)
             defaultBrightness = prefs.getInt("default_brightness", 80)
 
+            LedPathUtil.findLedPaths()
             ledController = LedController(this)
             LedPaths.logDiagnostics()
             updateTileDescription()

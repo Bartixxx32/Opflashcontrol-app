@@ -8,6 +8,8 @@ import android.util.Log
 import android.widget.Toast
 import java.io.DataOutputStream
 import java.io.IOException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * A controller for the flashlight LEDs.
@@ -31,6 +33,13 @@ class LedController(
         Log.d("LedController", "Root available: $isRootAvailable")
         if (!isRootAvailable && fallbackController != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
             Log.d("LedController", "Using fallback controller with ${fallbackController.getMaxTorchLevel()} torch levels")
+        }
+    }
+
+    private companion object {
+        val rootLock = Any()
+        val rootExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "LedRootExecutor").apply { isDaemon = true }
         }
     }
 
@@ -95,7 +104,12 @@ class LedController(
             }
             return
         }
-        
+
+        // Neither root nor the CameraManager fallback is available (e.g. a
+        // non-rooted Android 11/12 device): there is nothing we can control, and
+        // trying `su` would only block and fail.
+        if (!isRootAvailable) return
+
         // Root path: use original implementation
         val sanitizedWhiteBrightness = sanitizeBrightness(whiteBrightness)
         val sanitizedYellowBrightness = sanitizeBrightness(yellowBrightness)
@@ -221,6 +235,18 @@ class LedController(
      * @param showToast Whether to show a toast message when the command is executed.
      */
     internal fun executeRootCommands(commands: List<String>, showToast: Boolean = true) {
+        // `su` + retries with back-off must never block the UI thread (ANR).
+        // Calls from the main thread are queued on a single worker thread, so
+        // their order is preserved; calls from other threads run inline. The
+        // lock keeps two `su` batches from interleaving.
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            rootExecutor.execute { synchronized(rootLock) { runRootCommands(commands, showToast) } }
+        } else {
+            synchronized(rootLock) { runRootCommands(commands, showToast) }
+        }
+    }
+
+    private fun runRootCommands(commands: List<String>, showToast: Boolean) {
         val maxRetries = 3 // Maximum number of retries
         val initialDelay = 1000L // Initial delay in milliseconds
         val maxDelay = 8000L // Maximum delay (8 seconds) for exponential backoff

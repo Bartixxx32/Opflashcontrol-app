@@ -88,7 +88,7 @@ class FlashlightFallbackController(private val context: Context) {
         try {
             val clampedLevel = level.coerceIn(1, maxTorchLevel)
             
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && maxTorchLevel > 1) {
                 cameraManager.turnOnTorchWithStrengthLevel(cameraId, clampedLevel)
                 isTorchOn = true
                 Log.d(TAG, "Torch turned on at level $clampedLevel")
@@ -141,8 +141,8 @@ class FlashlightFallbackController(private val context: Context) {
         if (appBrightness <= 0) return 1
         
         // Map 0-500 to 1-maxTorchLevel
-        val normalized = (appBrightness.toFloat() / 500f) * maxTorchLevel
-        return normalized.toInt().coerceIn(1, maxTorchLevel)
+        // Integer math: no float rounding surprises at level boundaries.
+        return (appBrightness.coerceAtMost(500) * maxTorchLevel / 500).coerceIn(1, maxTorchLevel)
     }
 
     /**

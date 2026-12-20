@@ -229,8 +229,8 @@ class ExperimentalActivity : BaseActivity() {
                     WHITE_LED_PATH,
                     YELLOW_LED_PATH,
                     TOGGLE_PATHS,
-                    whiteBrightness = if (isRootAvailable) brightness else (brightness * 500 / maxBrightness),
-                    yellowBrightness = if (isRootAvailable) brightness else (brightness * 500 / maxBrightness),
+                    whiteBrightness = if (isRootAvailable) brightness else ((brightness * 500 + maxBrightness - 1) / maxBrightness),
+                    yellowBrightness = if (isRootAvailable) brightness else ((brightness * 500 + maxBrightness - 1) / maxBrightness),
                     showToast = false
                 )
                 // Read delay from slider in each iteration so changes apply immediately

@@ -38,41 +38,6 @@ abstract class BaseActivity : AppCompatActivity() {
      */
     protected var isLedOn = false
 
-    companion object {
-        /**
-         * The file path for the white LED brightness control.
-         */
-        const val WHITE_LED_PATH = "/sys/class/leds/led:torch_0/brightness"
-        /**
-         * The file path for the yellow LED brightness control.
-         */
-        const val YELLOW_LED_PATH = "/sys/class/leds/led:torch_1/brightness"
-        /**
-         * The file path for the second white LED brightness control.
-         */
-        const val WHITE2_LED_PATH = "/sys/class/leds/led:torch_2/brightness"
-        /**
-         * The file path for the second yellow LED brightness control.
-         */
-        const val YELLOW2_LED_PATH = "/sys/class/leds/led:torch_3/brightness"
-        /**
-         * The file path for the white LED flash brightness control.
-         */
-        const val FLASH_WHITE_LED_PATH = "/sys/class/leds/led:flash_0/brightness"
-        /**
-         * The file path for the yellow LED flash brightness control.
-         */
-        const val FLASH_YELLOW_LED_PATH = "/sys/class/leds/led:flash_1/brightness"
-        /**
-         * The file path for the second white LED flash brightness control.
-         */
-        const val FLASH_WHITE2_LED_PATH = "/sys/class/leds/led:flash_2/brightness"
-        /**
-         * The file path for the second yellow LED flash brightness control.
-         */
-        const val FLASH_YELLOW2_LED_PATH = "/sys/class/leds/led:flash_3/brightness"
-    }
-
     /**
      * Called when the activity is first created.
      *
@@ -93,6 +58,8 @@ abstract class BaseActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         cleanupLedState()
+        // cleanupLedState() switches the LEDs off, so keep the flag in sync.
+        isLedOn = false
     }
 
 
