@@ -150,7 +150,11 @@ class LedControllerTest {
                     (it.contains("/torch_") || it.contains("/flash_"))
             }
         )
-        assertTrue(commands.any { it.startsWith("echo 0 >") && it.contains("/switch_") })
+        assertTrue(
+            commands.any {
+                it.startsWith("echo 0 >") && it.contains("switch") && it.endsWith("/brightness")
+            }
+        )
     }
 
     @Test
