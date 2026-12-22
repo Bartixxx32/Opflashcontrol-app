@@ -168,11 +168,12 @@ class LedController(
     ): List<String> {
         val commands = mutableListOf<String>()
 
-        // Reset toggle paths to 0, then back to 255 to ensure proper refresh
-        togglePaths.forEach {
-            commands.add("echo 0 > $it")
-        }
-
+        // Do not reset the switches by writing 0 first: writing 0 to an LED
+        // brightness node detaches its default trigger in the kernel LED core
+        // (brightness_store -> led_trigger_remove). The camera HAL drives the
+        // torch/flash LEDs through those triggers, so writing 0 breaks the
+        // system flashlight until reboot. Configure brightness first, then
+        // enable the switches.
         commands.add("echo $whiteBrightness > $white")
         commands.add("echo $yellowBrightness > $yellow")
 
@@ -219,11 +220,37 @@ class LedController(
             commands.add("echo 80 > $it")
         }
 
-        // Reset toggle paths to 0
+        // Disable the LED switches, then re-attach their default camera
+        // triggers so the system flashlight keeps working.
         togglePaths.forEach {
-            commands.add("echo 0 > $it")
+            commands.addAll(switchOffCommands(it))
         }
 
+        return commands
+    }
+
+    /**
+     * Builds commands that switch an LED switch node off without permanently
+     * detaching its default LED trigger.
+     *
+     * The kernel's brightness_store() calls led_trigger_remove() on every
+     * write of 0. The camera HAL drives torch/flash/switch LEDs through
+     * triggers (torch0_trigger, torch1_trigger, flash0_trigger, flash1_trigger,
+     * switch2_trigger), and a removed trigger is not restored until the driver
+     * re-registers it at boot. Writing 0 and immediately writing the default
+     * trigger name back to the trigger file disables the switch while keeping
+     * the trigger attached and usable by the camera HAL.
+     */
+    private fun switchOffCommands(path: String): List<String> {
+        val dir = path.substringBeforeLast('/', missingDelimiterValue = "")
+        val node = dir.substringAfterLast('/')
+        val normalized = node.substringAfterLast(':').replace("_", "")
+        val trigger = "${normalized}_trigger"
+
+        val commands = mutableListOf("echo 0 > $path")
+        if (dir.isNotEmpty() && normalized.isNotEmpty()) {
+            commands.add("echo $trigger > $dir/trigger 2>/dev/null || true")
+        }
         return commands
     }
 
@@ -330,9 +357,11 @@ class LedController(
      * Releases the flashlight hardware so the system (Camera HAL, QS flashlight)
      * can regain control.
      *
-     * On rooted devices this disables the LED switches and zeroes all torch and
-     * flash brightness nodes. On non-rooted devices it turns off the torch held
-     * through the CameraManager API.
+     * On rooted devices this disables the LED switches and re-attaches their
+     * camera LED triggers. Torch and flash brightness nodes are left non-zero:
+     * writing 0 to them detaches the camera driver's LED triggers until reboot.
+     * On non-rooted devices it turns off the torch held through the
+     * CameraManager API.
      */
     // The fallback controller is only created on Android 13+ (see constructor),
     // so calling its API here is safe even though minSdk is lower.
@@ -354,25 +383,17 @@ class LedController(
     internal fun buildCleanupCommands(): List<String> {
         val commands = mutableListOf<String>()
 
-        // Zero every brightness node: torch nodes are used by the normal UI,
-        // flash nodes by the "Eye Destroyer" mode. A linked set keeps the
-        // order deterministic and avoids duplicate writes on devices where
-        // several paths point to the same LED.
-        val brightnessPaths = linkedSetOf(
-            LedPaths.WHITE_LED_PATH,
-            LedPaths.YELLOW_LED_PATH,
-            LedPaths.WHITE2_LED_PATH,
-            LedPaths.YELLOW2_LED_PATH,
-            LedPaths.FLASH_WHITE_LED_PATH,
-            LedPaths.FLASH_YELLOW_LED_PATH,
-            LedPaths.FLASH_WHITE2_LED_PATH,
-            LedPaths.FLASH_YELLOW2_LED_PATH
-        )
-        brightnessPaths.forEach { commands.add("echo 0 > $it") }
-
-        // Disable the LED switches last so the system torch service is not
-        // blocked by a switch left enabled by the app.
-        LedPaths.TOGGLE_PATHS.toSet().forEach { commands.add("echo 0 > $it") }
+        // Never write 0 to torch/flash brightness nodes: the kernel LED core
+        // removes the LED's trigger on a 0 write, which detaches the camera
+        // driver's torch/flash triggers until reboot. Turning all switches off
+        // is enough to stop the light; restore each switch's default trigger
+        // immediately afterwards so the system flashlight/Camera HAL can drive
+        // the hardware again. Using a set keeps the order deterministic and
+        // avoids duplicate writes on devices where several logical paths point
+        // to the same sysfs node.
+        LedPaths.TOGGLE_PATHS.toSet().forEach {
+            commands.addAll(switchOffCommands(it))
+        }
 
         return commands
     }

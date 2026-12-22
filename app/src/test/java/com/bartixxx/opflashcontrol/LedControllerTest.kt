@@ -3,6 +3,7 @@ package com.bartixxx.opflashcontrol
 import android.content.Context
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
@@ -66,7 +67,6 @@ class LedControllerTest {
         )
 
         val expectedCommands = listOf(
-            "echo 0 > ${togglePaths[0]}",
             "echo 100 > $whiteLedPath",
             "echo 200 > $yellowLedPath",
             "echo 255 > ${togglePaths[0]}"
@@ -94,7 +94,8 @@ class LedControllerTest {
         val expectedCommands = listOf(
             "echo 80 > $whiteLedPath",
             "echo 80 > $yellowLedPath",
-            "echo 0 > ${togglePaths[0]}"
+            "echo 0 > ${togglePaths[0]}",
+            "echo switch_trigger > /sys/class/leds/switch/trigger 2>/dev/null || true"
         )
 
         verify(ledController).executeRootCommands(expectedCommands, false)
@@ -125,25 +126,31 @@ class LedControllerTest {
     }
 
     @Test
-    fun `cleanup on rooted device resets torch, flash and switch paths`() {
+    fun `cleanup on rooted device switches off and restores camera trigger`() {
         val rootedController = spy(LedController(mockContext, isRootAvailable = true))
         doNothing().`when`(rootedController).executeRootCommands(any(), any())
 
         rootedController.cleanup()
 
         val expectedCommands = listOf(
-            "echo 0 > /sys/class/leds/led:torch_0/brightness",
-            "echo 0 > /sys/class/leds/led:torch_1/brightness",
-            "echo 0 > /sys/class/leds/led:torch_2/brightness",
-            "echo 0 > /sys/class/leds/led:torch_3/brightness",
-            "echo 0 > /sys/class/leds/led:flash_0/brightness",
-            "echo 0 > /sys/class/leds/led:flash_1/brightness",
-            "echo 0 > /sys/class/leds/led:flash_2/brightness",
-            "echo 0 > /sys/class/leds/led:flash_3/brightness",
-            "echo 0 > /sys/class/leds/led:switch_2/brightness"
+            "echo 0 > /sys/class/leds/led:switch_2/brightness",
+            "echo switch2_trigger > /sys/class/leds/led:switch_2/trigger 2>/dev/null || true"
         )
 
         verify(rootedController).executeRootCommands(expectedCommands, false)
+    }
+
+    @Test
+    fun `cleanup never zeroes torch or flash brightness nodes`() {
+        val commands = LedController(mockContext, isRootAvailable = true).buildCleanupCommands()
+
+        assertTrue(
+            commands.none {
+                it.startsWith("echo 0 >") &&
+                    (it.contains("/torch_") || it.contains("/flash_"))
+            }
+        )
+        assertTrue(commands.any { it.startsWith("echo 0 >") && it.contains("/switch_") })
     }
 
     @Test
@@ -163,9 +170,8 @@ class LedControllerTest {
 
         assertEquals(
             listOf(
-                "echo 0 > /sys/class/leds/torch0/brightness",
-                "echo 0 > /sys/class/leds/flash0/brightness",
-                "echo 0 > /sys/class/leds/switch0/brightness"
+                "echo 0 > /sys/class/leds/switch0/brightness",
+                "echo switch0_trigger > /sys/class/leds/switch0/trigger 2>/dev/null || true"
             ),
             commands
         )
