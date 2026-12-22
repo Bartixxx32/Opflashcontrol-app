@@ -174,19 +174,19 @@ class LedController(
         // torch/flash LEDs through those triggers, so writing 0 breaks the
         // system flashlight until reboot. Configure brightness first, then
         // enable the switches.
-        commands.add("echo $whiteBrightness > $white")
-        commands.add("echo $yellowBrightness > $yellow")
+        commands.add(writeBrightnessCommand(white, whiteBrightness))
+        commands.add(writeBrightnessCommand(yellow, yellowBrightness))
 
         white2?.let {
-            commands.add("echo $white2Brightness > $it")
+            commands.add(writeBrightnessCommand(it, white2Brightness))
         }
 
         yellow2?.let {
-            commands.add("echo $yellow2Brightness > $it")
+            commands.add(writeBrightnessCommand(it, yellow2Brightness))
         }
 
-        togglePaths.forEach {
-            commands.add("echo 255 > $it")
+        togglePaths.toSet().forEach {
+            commands.add(writeBrightnessCommand(it, 255))
         }
 
         return commands
@@ -208,16 +208,18 @@ class LedController(
     ): List<String> {
         val commands = mutableListOf<String>()
 
-        // Set brightness to 80 instead of 0 for "off" action
-        commands.add("echo 80 > $white")
-        commands.add("echo 80 > $yellow")
+        // Set brightness to 80 instead of 0 for "off" action.
+        // Missing optional nodes are skipped so one unsupported LED channel
+        // does not abort the whole root batch (shell runs with `set -e`).
+        commands.add(writeBrightnessCommand(white, 80))
+        commands.add(writeBrightnessCommand(yellow, 80))
 
         white2?.let {
-            commands.add("echo 80 > $it")
+            commands.add(writeBrightnessCommand(it, 80))
         }
 
         yellow2?.let {
-            commands.add("echo 80 > $it")
+            commands.add(writeBrightnessCommand(it, 80))
         }
 
         // Disable the LED switches, then re-attach their camera triggers so
@@ -229,8 +231,11 @@ class LedController(
         return commands
     }
 
+    private fun writeBrightnessCommand(path: String, value: Int): String =
+        "[ ! -e $path ] || echo $value > $path"
+
     /**
-     * Builds commands that power off one LED brightness node without
+     * Builds a command that powers off one LED brightness node without
      * permanently detaching its camera LED trigger.
      *
      * The kernel's brightness_store() calls led_trigger_remove() on every
@@ -240,10 +245,11 @@ class LedController(
      * is not restored until the driver re-registers it at boot.
      *
      * The generated shell command:
-     * 1. reads the currently attached trigger name from the trigger file
+     * 1. skips the node if its brightness file is not present on this device;
+     * 2. reads the currently attached trigger name from the trigger file
      *    (this is the exact registered name, not a guess);
-     * 2. writes 0 to brightness to turn the LED off;
-     * 3. re-attaches the captured trigger; or, if the trigger was already
+     * 3. writes 0 to brightness to turn the LED off;
+     * 4. re-attaches the captured trigger; or, if the trigger was already
      *    detached (for example after upgrading from an older app version),
      *    re-attaches the derived default trigger when it is registered.
      */
@@ -253,20 +259,19 @@ class LedController(
         val normalized = node.substringAfterLast(':').replace("_", "")
         val fallbackTrigger = "${normalized}_trigger"
 
-        val commands = mutableListOf<String>()
         if (dir.isEmpty() || normalized.isEmpty()) {
-            commands.add("echo 0 > $path")
-            return commands
+            return listOf("echo 0 > $path")
         }
 
         val triggerFile = "$dir/trigger"
-        commands.add("t=\$(sed -n 's/.*\\[\\([^]]*\\)\\].*/\\1/p' $triggerFile 2>/dev/null || true)")
-        commands.add("echo 0 > $path")
-        commands.add(
-            "if [ -n \"\$t\" ] && [ \"\$t\" != none ]; then echo \"\$t\" > $triggerFile; " +
-                "elif grep -qw $fallbackTrigger $triggerFile 2>/dev/null; then echo $fallbackTrigger > $triggerFile; fi"
+        return listOf(
+            "if [ -e $path ]; then " +
+                "t=\$(sed -n 's/.*\\[\\([^]]*\\)\\].*/\\1/p' $triggerFile 2>/dev/null || true); " +
+                "echo 0 > $path; " +
+                "if [ -n \"\$t\" ] && [ \"\$t\" != none ]; then echo \"\$t\" > $triggerFile; " +
+                "elif grep -qw $fallbackTrigger $triggerFile 2>/dev/null; then echo $fallbackTrigger > $triggerFile; fi; " +
+                "fi"
         )
-        return commands
     }
 
 

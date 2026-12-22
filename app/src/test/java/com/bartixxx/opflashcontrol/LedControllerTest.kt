@@ -49,13 +49,18 @@ class LedControllerTest {
         LedPaths.TOGGLE_PATHS = listOf("/sys/class/leds/led:switch_2/brightness")
     }
 
+    private fun expectedWrite(path: String, value: Int): String =
+        "[ ! -e $path ] || echo $value > $path"
+
     private fun expectedPowerOff(path: String, fallbackTrigger: String): List<String> {
         val triggerFile = "${path.substringBeforeLast('/')}/trigger"
         return listOf(
-            "t=\$(sed -n 's/.*\\[\\([^]]*\\)\\].*/\\1/p' $triggerFile 2>/dev/null || true)",
-            "echo 0 > $path",
-            "if [ -n \"\$t\" ] && [ \"\$t\" != none ]; then echo \"\$t\" > $triggerFile; " +
-                "elif grep -qw $fallbackTrigger $triggerFile 2>/dev/null; then echo $fallbackTrigger > $triggerFile; fi"
+            "if [ -e $path ]; then " +
+                "t=\$(sed -n 's/.*\\[\\([^]]*\\)\\].*/\\1/p' $triggerFile 2>/dev/null || true); " +
+                "echo 0 > $path; " +
+                "if [ -n \"\$t\" ] && [ \"\$t\" != none ]; then echo \"\$t\" > $triggerFile; " +
+                "elif grep -qw $fallbackTrigger $triggerFile 2>/dev/null; then echo $fallbackTrigger > $triggerFile; fi; " +
+                "fi"
         )
     }
 
@@ -76,9 +81,9 @@ class LedControllerTest {
         )
 
         val expectedCommands = listOf(
-            "echo 100 > $whiteLedPath",
-            "echo 200 > $yellowLedPath",
-            "echo 255 > ${togglePaths[0]}"
+            expectedWrite(whiteLedPath, 100),
+            expectedWrite(yellowLedPath, 200),
+            expectedWrite(togglePaths[0], 255)
         )
 
         verify(ledController).executeRootCommands(expectedCommands, false)
@@ -101,8 +106,8 @@ class LedControllerTest {
         )
 
         val expectedCommands = listOf(
-            "echo 80 > $whiteLedPath",
-            "echo 80 > $yellowLedPath"
+            expectedWrite(whiteLedPath, 80),
+            expectedWrite(yellowLedPath, 80)
         ) + expectedPowerOff(togglePaths[0], "switch_trigger")
 
         verify(ledController).executeRootCommands(expectedCommands, false)
@@ -125,8 +130,8 @@ class LedControllerTest {
         )
 
         val expectedCommands = listOf(
-            "echo 1 > $whiteLedPath",
-            "echo 1 > $yellowLedPath"
+            expectedWrite(whiteLedPath, 1),
+            expectedWrite(yellowLedPath, 1)
         )
 
         verify(ledController).executeRootCommands(expectedCommands, false)
