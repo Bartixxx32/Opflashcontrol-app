@@ -3,7 +3,6 @@ package com.bartixxx.opflashcontrol
 import android.content.Context
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
@@ -50,6 +49,16 @@ class LedControllerTest {
         LedPaths.TOGGLE_PATHS = listOf("/sys/class/leds/led:switch_2/brightness")
     }
 
+    private fun expectedPowerOff(path: String, fallbackTrigger: String): List<String> {
+        val triggerFile = "${path.substringBeforeLast('/')}/trigger"
+        return listOf(
+            "t=\$(sed -n 's/.*\\[\\([^]]*\\)\\].*/\\1/p' $triggerFile 2>/dev/null || true)",
+            "echo 0 > $path",
+            "if [ -n \"\$t\" ] && [ \"\$t\" != none ]; then echo \"\$t\" > $triggerFile; " +
+                "elif grep -qw $fallbackTrigger $triggerFile 2>/dev/null; then echo $fallbackTrigger > $triggerFile; fi"
+        )
+    }
+
     @Test
     fun `controlLeds with action on generates correct commands`() {
         val whiteLedPath = "/sys/class/leds/white/brightness"
@@ -93,10 +102,8 @@ class LedControllerTest {
 
         val expectedCommands = listOf(
             "echo 80 > $whiteLedPath",
-            "echo 80 > $yellowLedPath",
-            "echo 0 > ${togglePaths[0]}",
-            "echo switch_trigger > /sys/class/leds/switch/trigger 2>/dev/null || true"
-        )
+            "echo 80 > $yellowLedPath"
+        ) + expectedPowerOff(togglePaths[0], "switch_trigger")
 
         verify(ledController).executeRootCommands(expectedCommands, false)
     }
@@ -126,35 +133,26 @@ class LedControllerTest {
     }
 
     @Test
-    fun `cleanup on rooted device switches off and restores camera trigger`() {
+    fun `cleanup on rooted device powers off all LEDs and restores camera triggers`() {
         val rootedController = spy(LedController(mockContext, isRootAvailable = true))
         doNothing().`when`(rootedController).executeRootCommands(any(), any())
 
         rootedController.cleanup()
 
-        val expectedCommands = listOf(
-            "echo 0 > /sys/class/leds/led:switch_2/brightness",
-            "echo switch2_trigger > /sys/class/leds/led:switch_2/trigger 2>/dev/null || true"
-        )
+        val expectedCommands =
+            listOf(
+                "/sys/class/leds/led:torch_0/brightness" to "torch0_trigger",
+                "/sys/class/leds/led:torch_1/brightness" to "torch1_trigger",
+                "/sys/class/leds/led:torch_2/brightness" to "torch2_trigger",
+                "/sys/class/leds/led:torch_3/brightness" to "torch3_trigger",
+                "/sys/class/leds/led:flash_0/brightness" to "flash0_trigger",
+                "/sys/class/leds/led:flash_1/brightness" to "flash1_trigger",
+                "/sys/class/leds/led:flash_2/brightness" to "flash2_trigger",
+                "/sys/class/leds/led:flash_3/brightness" to "flash3_trigger",
+                "/sys/class/leds/led:switch_2/brightness" to "switch2_trigger"
+            ).flatMap { (path, trigger) -> expectedPowerOff(path, trigger) }
 
         verify(rootedController).executeRootCommands(expectedCommands, false)
-    }
-
-    @Test
-    fun `cleanup never zeroes torch or flash brightness nodes`() {
-        val commands = LedController(mockContext, isRootAvailable = true).buildCleanupCommands()
-
-        assertTrue(
-            commands.none {
-                it.startsWith("echo 0 >") &&
-                    (it.contains("/torch_") || it.contains("/flash_"))
-            }
-        )
-        assertTrue(
-            commands.any {
-                it.startsWith("echo 0 >") && it.contains("switch") && it.endsWith("/brightness")
-            }
-        )
     }
 
     @Test
@@ -173,10 +171,9 @@ class LedControllerTest {
         val commands = LedController(mockContext, isRootAvailable = true).buildCleanupCommands()
 
         assertEquals(
-            listOf(
-                "echo 0 > /sys/class/leds/switch0/brightness",
-                "echo switch0_trigger > /sys/class/leds/switch0/trigger 2>/dev/null || true"
-            ),
+            expectedPowerOff("/sys/class/leds/torch0/brightness", "torch0_trigger") +
+                expectedPowerOff("/sys/class/leds/flash0/brightness", "flash0_trigger") +
+                expectedPowerOff("/sys/class/leds/switch0/brightness", "switch0_trigger"),
             commands
         )
     }

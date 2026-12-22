@@ -220,37 +220,52 @@ class LedController(
             commands.add("echo 80 > $it")
         }
 
-        // Disable the LED switches, then re-attach their default camera
-        // triggers so the system flashlight keeps working.
-        togglePaths.forEach {
-            commands.addAll(switchOffCommands(it))
+        // Disable the LED switches, then re-attach their camera triggers so
+        // the system flashlight keeps working.
+        togglePaths.toSet().forEach {
+            commands.addAll(powerOffCommands(it))
         }
 
         return commands
     }
 
     /**
-     * Builds commands that switch an LED switch node off without permanently
-     * detaching its default LED trigger.
+     * Builds commands that power off one LED brightness node without
+     * permanently detaching its camera LED trigger.
      *
      * The kernel's brightness_store() calls led_trigger_remove() on every
      * write of 0. The camera HAL drives torch/flash/switch LEDs through
-     * triggers (torch0_trigger, torch1_trigger, flash0_trigger, flash1_trigger,
-     * switch2_trigger), and a removed trigger is not restored until the driver
-     * re-registers it at boot. Writing 0 and immediately writing the default
-     * trigger name back to the trigger file disables the switch while keeping
-     * the trigger attached and usable by the camera HAL.
+     * registered triggers (for example torch0_trigger, torch1_trigger,
+     * flash0_trigger, flash1_trigger, switch2_trigger), and a removed trigger
+     * is not restored until the driver re-registers it at boot.
+     *
+     * The generated shell command:
+     * 1. reads the currently attached trigger name from the trigger file
+     *    (this is the exact registered name, not a guess);
+     * 2. writes 0 to brightness to turn the LED off;
+     * 3. re-attaches the captured trigger; or, if the trigger was already
+     *    detached (for example after upgrading from an older app version),
+     *    re-attaches the derived default trigger when it is registered.
      */
-    private fun switchOffCommands(path: String): List<String> {
+    private fun powerOffCommands(path: String): List<String> {
         val dir = path.substringBeforeLast('/', missingDelimiterValue = "")
         val node = dir.substringAfterLast('/')
         val normalized = node.substringAfterLast(':').replace("_", "")
-        val trigger = "${normalized}_trigger"
+        val fallbackTrigger = "${normalized}_trigger"
 
-        val commands = mutableListOf("echo 0 > $path")
-        if (dir.isNotEmpty() && normalized.isNotEmpty()) {
-            commands.add("echo $trigger > $dir/trigger 2>/dev/null || true")
+        val commands = mutableListOf<String>()
+        if (dir.isEmpty() || normalized.isEmpty()) {
+            commands.add("echo 0 > $path")
+            return commands
         }
+
+        val triggerFile = "$dir/trigger"
+        commands.add("t=\$(sed -n 's/.*\\[\\([^]]*\\)\\].*/\\1/p' $triggerFile 2>/dev/null || true)")
+        commands.add("echo 0 > $path")
+        commands.add(
+            "if [ -n \"\$t\" ] && [ \"\$t\" != none ]; then echo \"\$t\" > $triggerFile; " +
+                "elif grep -qw $fallbackTrigger $triggerFile 2>/dev/null; then echo $fallbackTrigger > $triggerFile; fi"
+        )
         return commands
     }
 
@@ -299,11 +314,18 @@ class LedController(
                 // Use ProcessBuilder to execute the root commands
                 val process = ProcessBuilder("su").redirectErrorStream(true).start()
                 val outputStream = DataOutputStream(process.outputStream)
+                outputStream.writeBytes("set -e\n")
                 commands.forEach { outputStream.writeBytes("$it\n") }
-                outputStream.writeBytes("exit\n")
+                outputStream.writeBytes("exit \$?\n")
                 outputStream.flush()
                 outputStream.close()
-                process.waitFor()
+                val exitCode = process.waitFor()
+                val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+                if (exitCode != 0) {
+                    throw IOException(
+                        "su exited with code $exitCode" + if (output.isNotEmpty()) ": $output" else ""
+                    )
+                }
 
                 // Show toast on the main thread if allowed
                 if (showToast) {
@@ -357,11 +379,10 @@ class LedController(
      * Releases the flashlight hardware so the system (Camera HAL, QS flashlight)
      * can regain control.
      *
-     * On rooted devices this disables the LED switches and re-attaches their
-     * camera LED triggers. Torch and flash brightness nodes are left non-zero:
-     * writing 0 to them detaches the camera driver's LED triggers until reboot.
-     * On non-rooted devices it turns off the torch held through the
-     * CameraManager API.
+     * On rooted devices this powers off every torch/flash/switch brightness
+     * node and re-attaches its camera LED trigger, including triggers already
+     * detached by older versions of the app. On non-rooted devices it turns
+     * off the torch held through the CameraManager API.
      */
     // The fallback controller is only created on Android 13+ (see constructor),
     // so calling its API here is safe even though minSdk is lower.
@@ -383,17 +404,24 @@ class LedController(
     internal fun buildCleanupCommands(): List<String> {
         val commands = mutableListOf<String>()
 
-        // Never write 0 to torch/flash brightness nodes: the kernel LED core
-        // removes the LED's trigger on a 0 write, which detaches the camera
-        // driver's torch/flash triggers until reboot. Turning all switches off
-        // is enough to stop the light; restore each switch's default trigger
-        // immediately afterwards so the system flashlight/Camera HAL can drive
-        // the hardware again. Using a set keeps the order deterministic and
-        // avoids duplicate writes on devices where several logical paths point
-        // to the same sysfs node.
-        LedPaths.TOGGLE_PATHS.toSet().forEach {
-            commands.addAll(switchOffCommands(it))
-        }
+        // Power off every brightness node and immediately restore its camera
+        // LED trigger. This also restores triggers that were detached by
+        // older app versions after an upgrade, and turns the LEDs off even on
+        // devices without a usable switch node. A linked set keeps the order
+        // deterministic and avoids duplicate writes on devices where several
+        // logical paths point to the same sysfs node.
+        val brightnessPaths = linkedSetOf(
+            LedPaths.WHITE_LED_PATH,
+            LedPaths.YELLOW_LED_PATH,
+            LedPaths.WHITE2_LED_PATH,
+            LedPaths.YELLOW2_LED_PATH,
+            LedPaths.FLASH_WHITE_LED_PATH,
+            LedPaths.FLASH_YELLOW_LED_PATH,
+            LedPaths.FLASH_WHITE2_LED_PATH,
+            LedPaths.FLASH_YELLOW2_LED_PATH
+        )
+        brightnessPaths.forEach { commands.addAll(powerOffCommands(it)) }
+        LedPaths.TOGGLE_PATHS.toSet().forEach { commands.addAll(powerOffCommands(it)) }
 
         return commands
     }
