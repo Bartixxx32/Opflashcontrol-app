@@ -84,13 +84,15 @@ class MainActivity : BaseActivity() {
                 // Update master label to indicate non-root mode
                 masterLabel.text = getString(R.string.master) + " (Non-Root: $maxTorchLevel levels)"
                 
-                // Adjust master slider to match torch levels - SET RANGE FIRST!
-                masterSeekBar.valueFrom = 1f
-                masterSeekBar.valueTo = maxTorchLevel.toFloat()
-                masterSeekBar.stepSize = 1f
+                // Adjust master slider to match torch levels. Lower the value
+                // before narrowing valueTo, otherwise the XML value (80) is
+                // briefly outside the new range and Slider validation throws.
                 // Start with middle level for non-root (don't use defaultBrightness as it could be 80+)
                 val initialLevel = (maxTorchLevel / 2).coerceAtLeast(1)
+                masterSeekBar.valueFrom = 1f
                 masterSeekBar.value = initialLevel.toFloat()
+                masterSeekBar.valueTo = maxTorchLevel.toFloat()
+                masterSeekBar.stepSize = 1f
                 // Keep the internal 0-500 value in sync with what the slider shows,
                 // otherwise "On" would use a different level than the slider.
                 masterBrightness = levelToBrightness(initialLevel, maxTorchLevel)
@@ -109,6 +111,28 @@ class MainActivity : BaseActivity() {
                 yellowSeekBar.valueFrom = 0f
                 yellowSeekBar.valueTo = 500f
                 yellowSeekBar.value = yellowBrightness.coerceIn(0, 500).toFloat()
+            } else {
+                // Non-root with a single torch level (on/off only): hide the
+                // root-only controls and keep the master slider on the
+                // internal 0-500 scale. Without this branch the slider kept
+                // its XML value with no valid range and crashed on launch.
+                whiteLabel.visibility = android.view.View.GONE
+                whiteSeekBar.visibility = android.view.View.GONE
+                whiteTextView.visibility = android.view.View.GONE
+
+                yellowLabel.visibility = android.view.View.GONE
+                yellowSeekBar.visibility = android.view.View.GONE
+                yellowTextView.visibility = android.view.View.GONE
+
+                destroyer.visibility = android.view.View.GONE
+                infoTextView.visibility = android.view.View.GONE
+                burnAwareCheckbox.visibility = android.view.View.GONE
+
+                masterLabel.text = getString(R.string.master) + " (Non-Root)"
+                masterSeekBar.valueFrom = 0f
+                masterSeekBar.valueTo = 500f
+                masterSeekBar.value = masterBrightness.coerceIn(0, 500).toFloat()
+                masterTextView.text = getString(R.string.brightness) + ": $masterBrightness"
             }
 
             burnAwareCheckbox.isChecked = isBurnAware
@@ -120,7 +144,7 @@ class MainActivity : BaseActivity() {
             setDefaultButton.setOnClickListener {
                 VibrationUtil.vibrate(this@MainActivity, 100L)
                 // Jeśli suwak jest na 0 lub 1, ustawiamy domyślnie 80
-                defaultBrightness = if (isRootAvailable) {
+                defaultBrightness = if (isRootAvailable || maxTorchLevel <= 1) {
                     if (masterBrightness <= 1) 80 else masterBrightness
                 } else {
                     // Stored on the same 0-500 scale the rest of the app (and the tile) uses.
@@ -132,7 +156,7 @@ class MainActivity : BaseActivity() {
 
             setupSlider(masterSeekBar, masterTextView, if (isRootAvailable) getString(R.string.master) else getString(R.string.brightness)) { progress ->
                 if (!safetyTriggered || isBurnAware) {
-                    masterBrightness = if (isRootAvailable) progress else levelToBrightness(progress, maxTorchLevel)
+                    masterBrightness = if (isRootAvailable || maxTorchLevel <= 1) progress else levelToBrightness(progress, maxTorchLevel)
                     if (isLedOn && (!isRootAvailable || (whiteBrightness <= 1 && yellowBrightness <= 1))) {
                         ledController.controlLeds(
                             "on",

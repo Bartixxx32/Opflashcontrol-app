@@ -65,21 +65,21 @@ class ExperimentalActivity : BaseActivity() {
                 
                 // Show delay slider to control pulsing speed
                 delaySeekBar1.valueFrom = 10f
-                delaySeekBar1.value = 500f
                 delaySeekBar1.valueTo = 3000f
+                delaySeekBar1.value = 500f
                 lightCycleDelay = 500
                 delayTextView2.text = "Delay: ${lightCycleDelay} ms"
             } else {
                 // Root mode: standard configuration
                 // Set up slider for delay control with vibration feedback
                 delaySeekBar1.valueFrom = 10f
-                delaySeekBar1.value = 500f
                 delaySeekBar1.valueTo = 3000f // Delay range in milliseconds
-                
+                delaySeekBar1.value = 500f
+
                 // Set up second slider for brightness control with vibration feedback
                 brightnessSeekBar.valueFrom = 0f
-                brightnessSeekBar.value = 80f
                 brightnessSeekBar.valueTo = 500f // Brightness range from 0 to 500
+                brightnessSeekBar.value = 80f
                 lightCycleBrightness = 80
             }
 

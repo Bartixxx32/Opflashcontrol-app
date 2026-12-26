@@ -65,24 +65,24 @@ class MainActivity2 : BaseActivity() {
 
         with(binding) {
             masterSeekBar.valueFrom = 0f
-            masterSeekBar.value = masterBrightness.toFloat()
             masterSeekBar.valueTo = 500f
+            masterSeekBar.value = masterBrightness.coerceIn(0, 500).toFloat()
 
             whiteSeekBar.valueFrom = 0f
-            whiteSeekBar.value = whiteBrightness.toFloat()
             whiteSeekBar.valueTo = 500f
+            whiteSeekBar.value = whiteBrightness.coerceIn(0, 500).toFloat()
 
             yellowSeekBar.valueFrom = 0f
-            yellowSeekBar.value = yellowBrightness.toFloat()
             yellowSeekBar.valueTo = 500f
+            yellowSeekBar.value = yellowBrightness.coerceIn(0, 500).toFloat()
 
             white2SeekBar2.valueFrom = 0f
-            white2SeekBar2.value = white2Brightness.toFloat()
             white2SeekBar2.valueTo = 500f
+            white2SeekBar2.value = white2Brightness.coerceIn(0, 500).toFloat()
 
             yellow2SeekBar3.valueFrom = 0f
-            yellow2SeekBar3.value = yellow2Brightness.toFloat()
             yellow2SeekBar3.valueTo = 500f
+            yellow2SeekBar3.value = yellow2Brightness.coerceIn(0, 500).toFloat()
 
             burnAwareCheckbox.isChecked = isBurnAware
             burnAwareCheckbox.setOnCheckedChangeListener { _, isChecked ->
@@ -92,6 +92,7 @@ class MainActivity2 : BaseActivity() {
 
             defaultBrightnessSeekBar.valueFrom = 1f
             defaultBrightnessSeekBar.valueTo = 500f
+            defaultBrightness = defaultBrightness.coerceIn(1, 500)
             defaultBrightnessSeekBar.value = defaultBrightness.toFloat()
             defaultBrightnessTextView.text = "Default Brightness: $defaultBrightness"
 
